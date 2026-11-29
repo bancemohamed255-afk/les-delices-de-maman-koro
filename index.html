@@ -387,6 +387,9 @@ footer b{color:#ffa751}
 .champ input{width:100%;padding:11px 13px;border:1.5px solid var(--bordure);border-radius:12px;background:var(--surface);
   color:var(--texte);font-family:inherit;font-size:14px}
 .champ input:focus{outline:2px solid var(--or);border-color:transparent}
+.champ input.erreur{border-color:#e11d48;box-shadow:0 0 0 3px rgba(244,63,94,.16)}
+.champ-err{display:none;color:#e11d48;font-size:12.5px;font-weight:600;margin-top:5px}
+.champ-err.visible{display:block}
 .champ-label{font-size:13px;font-weight:600;margin-bottom:7px}
 .retrait-choix{display:flex;gap:8px}
 .retrait-btn{flex:1;padding:10px;border-radius:12px;border:1.5px solid var(--bordure);background:var(--surface);
@@ -921,8 +924,8 @@ body.charge.pret .hero .anim{animation-delay:var(--d,0s)}
         <button class="retrait-btn actif" data-retrait="livraison"><svg class="ic" aria-hidden="true"><use href="#i-scooter"></use></svg> Livraison</button>
         <button class="retrait-btn" data-retrait="emporter"><svg class="ic" aria-hidden="true"><use href="#i-bag"></use></svg> À emporter</button>
       </div>
-      <label class="champ"><span>Votre nom (facultatif)</span><input type="text" id="champNom" placeholder="Ex : Awa Koné" autocomplete="name"></label>
-      <label class="champ" id="champAdresseWrap"><span>Quartier / adresse de livraison</span><input type="text" id="champAdresse" placeholder="Ex : quartier, repère, rue..."></label>
+      <label class="champ"><span>Votre nom (obligatoire)</span><input type="text" id="champNom" placeholder="Ex : Awa Koné" autocomplete="name" required><small class="champ-err" id="errNom">Merci d’indiquer votre nom.</small></label>
+      <label class="champ" id="champAdresseWrap"><span>Quartier / adresse de livraison (obligatoire)</span><input type="text" id="champAdresse" placeholder="Ex : quartier, repère, rue..." required><small class="champ-err" id="errAdresse">Merci d’indiquer votre quartier et un repère pour la livraison.</small></label>
       <label class="champ"><span>Précisions (facultatif)</span><input type="text" id="champPrecisions" placeholder="Ex : sans piment, heure souhaitée..."></label>
     </div>
     <div class="cart-total" style="margin-top:16px"><span>Sous-total</span><span id="cartTotal">0 FCFA</span></div>
@@ -1158,6 +1161,7 @@ document.querySelectorAll('[data-retrait]').forEach(b => b.addEventListener('cli
   modeRetrait = b.dataset.retrait;
   document.querySelectorAll('[data-retrait]').forEach(x => x.classList.toggle('actif', x === b));
   document.getElementById('champAdresseWrap').style.display = modeRetrait === "livraison" ? "" : "none";
+  if (modeRetrait !== "livraison") { document.getElementById('champAdresse').classList.remove('erreur'); document.getElementById('errAdresse').classList.remove('visible'); }
 }));
 
 function totalArticles(){ return Object.values(panier).reduce((a,b) => a+b, 0); }
@@ -1255,8 +1259,23 @@ document.getElementById('viderOui').addEventListener('click', () => {
 });
 
 /* Commande WhatsApp : message généré avec les infos du formulaire, aucune fausse confirmation */
+['champNom','champAdresse'].forEach((id, i) => { const el = document.getElementById(id); el.addEventListener('input', () => { el.classList.remove('erreur'); document.getElementById(i === 0 ? 'errNom' : 'errAdresse').classList.remove('visible'); }); });
 document.getElementById('orderBtn').addEventListener('click', () => {
   if (!totalArticles()) return;
+  /* Champs obligatoires : nom toujours, adresse si livraison (demande de Keita, 29/11/2026) */
+  const nomEl = document.getElementById('champNom');
+  const adrEl = document.getElementById('champAdresse');
+  const marque = (el, errId, ok) => { el.classList.toggle('erreur', !ok); document.getElementById(errId).classList.toggle('visible', !ok); return ok; };
+  const nomOk = marque(nomEl, 'errNom', nomEl.value.trim().length > 0);
+  const adrOk = modeRetrait !== 'livraison' ? marque(adrEl, 'errAdresse', true) : marque(adrEl, 'errAdresse', adrEl.value.trim().length > 0);
+  if (!nomOk || !adrOk) {
+    showToast('Complétez les champs obligatoires pour commander');
+    const cible = !nomOk ? nomEl : adrEl;
+    cible.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => cible.focus({ preventScroll: true }), 350);
+    return;
+  }
+
   const lignes = Object.entries(panier).map(([cle,q]) => {
     const r = resoudre(cle);
     return `* ${q} × ${nomComplet(r)}${r.prix !== null ? ` (${fmt(r.prix)})` : " (prix à confirmer)"}`;
@@ -1265,8 +1284,8 @@ document.getElementById('orderBtn').addEventListener('click', () => {
   const nom = document.getElementById('champNom').value.trim();
   const adr = document.getElementById('champAdresse').value.trim();
   const prec = document.getElementById('champPrecisions').value.trim();
-  if (nom) infos.push(`Nom : ${nom}`);
-  if (modeRetrait === "livraison" && adr) infos.push(`Adresse de livraison : ${adr}`);
+  infos.push(`Nom : ${nom}`);
+  if (modeRetrait === "livraison") infos.push(`Adresse de livraison : ${adr}`);
   if (prec) infos.push(`Précisions : ${prec}`);
   const msg = `Bonjour Les Délices de Maman Koro !\n\nJe souhaite passer une commande :\n\n${lignes.join("\n")}\n\nSous-total : ${fmt(totalPrix())}\n${infos.join("\n")}\n\nMerci de confirmer ma commande${modeRetrait === "livraison" ? " et de m'indiquer les frais de livraison" : ""}.`;
   window.open(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`, "_blank");
